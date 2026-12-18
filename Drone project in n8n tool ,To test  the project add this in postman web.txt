@@ -1,0 +1,51 @@
+Test 1: Low risk (result: AUTO APPROVED)
+{
+  "customer_name": "Arun",
+  "village": "Green Village",
+  "medicine": "First Aid Kit",
+  "distance_km": 5,
+  "weather": "Clear",
+  "available_drones": 2,
+  "risk_level": "low"
+}
+The workflow ends at Edit Fields2, then Save Auto Approved.
+-------------------------------------------------------------
+Test 2: High risk, then APPROVE (result: MANAGER APPROVED)
+
+{
+  "customer_name": "Arun",
+  "village": "Green Village",
+  "medicine": "First Aid Kit",
+  "distance_km": 5,
+  "weather": "Clear",
+  "available_drones": 2,
+  "risk_level": "high"
+}
+
+After you send, Manager Approval shows Waiting.
+Open the Medicine Delivery Approval form from the Manager Approval node.
+Choose APPROVE and click Submit.
+
+The workflow ends at Edit Fields, then Save Manager Approved.
+---------------------------------------------------------------
+
+Test 3: High risk, then REJECT (result: MANAGER REJECTED)
+
+Use the same JSON as Test 2:
+
+{
+  "customer_name": "Arun",
+  "village": "Green Village",
+  "medicine": "First Aid Kit",
+  "distance_km": 5,
+  "weather": "Clear",
+  "available_drones": 2,
+  "risk_level": "high"
+}
+Click Execute workflow in n8n first, then send from Postman.
+Open the Medicine Delivery Approval form.
+Choose REJECT and click Submit.
+
+The workflow ends at Edit Fields1, then Save Manager Rejected.
+
+
