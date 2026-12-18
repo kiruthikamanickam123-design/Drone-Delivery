@@ -1,0 +1,1054 @@
+{
+  "name": "Drone Medicine Delivery Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "medicine-delivery",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "85a05783-5157-4161-a3d6-aed5bd1bd348",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6d127a31-e569-433e-98ff-a872397204e5"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nconst data = $input.first().json.body;\n\nconst allowedVillages = [\n  \"Green Village\",\n  \"River Village\",\n  \"Hill Village\"\n];\n\nconst locationAllowed =\n  allowedVillages.includes(data.village);\n\nreturn [{\n  json: {\n    ...data,\n    location_allowed: locationAllowed,\n    guardrail_message: locationAllowed\n      ? \"Location approved\"\n      : \"Location not allowed\"\n  }\n}];"
+      },
+      "id": "a3c920a5-a3d5-404b-afc1-f13b5acd7bda",
+      "name": "Code in JavaScript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "237a16c9-943c-4c9a-b774-771ac2b0b3c7",
+              "leftValue": "={{ $json.location_allowed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c98caeb6-93f2-477f-aab0-95ad6803b8a5",
+      "name": "If",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        368,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "  Your_Google_API_Key_Here"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [\n    {\n      \"parts\": [\n        {\n          \"text\": \"You are a medicine drone delivery planner. Analyze the customer request and recommend a suitable drone. Check distance, weather and drone availability. Maximum demonstration distance is 10 km. Only clear weather is permitted. Return JSON with drone_id, proposed_route, estimated_delivery_minutes, risk_level, safe_to_proceed, reason and requires_human_approval.Past deliveries to this village: {{ $json.history }}.\"\n        }\n      ]\n    }\n  ],\n  \"generationConfig\": {\n    \"temperature\": 0.2,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
+        "options": {}
+      },
+      "id": "85a472b0-9ab6-41f9-ac83-8292e5c89fbf",
+      "name": "Planner AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        976,
+        -80
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\n\nconst text = response.candidates[0].content.parts[0].text;\n\nconst plan = JSON.parse(text);\n\nreturn [\n  {\n    json: plan\n  }\n];"
+      },
+      "id": "5c0b9149-c456-4bb3-bf5a-c0f07a84084c",
+      "name": "Code in JavaScript1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "  Your_Google_API_Key_Here"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    contents: [\n      {\n        parts: [\n          {\n            text: \"You are an independent safety critic for a simulated medicine drone delivery system. Check this proposed plan: \" + JSON.stringify($json) + \". Maximum demonstration distance is 10 km. Only clear weather is permitted. A drone must be available. Reject any plan that violates a mandatory condition. Return JSON with approved (boolean), critic_reason (string), safety_issues (array of strings), and requires_human_approval (boolean). Human approval cannot override mandatory safety failures.\"\n          }\n        ]\n      }\n    ],\n    generationConfig: {\n      responseMimeType: \"application/json\"\n    }\n  }\n}}",
+        "options": {}
+      },
+      "id": "1b794167-ebb3-43a6-a21d-35acc1eccc29",
+      "name": "Critic AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1360,
+        -48
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const responses = $input.all().map(i => i.json);\n\nconst response = responses[0];\n\nconst text = response.candidates[0].content.parts[0].text;\n\nconst critic = JSON.parse(text);\n\nreturn [\n  {\n    json: critic\n  }\n];"
+      },
+      "id": "43972b95-f3f2-4a07-92f1-635073f073f8",
+      "name": "Code in JavaScript2(Convert critic Response)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "dd311f69-e202-48e3-a737-6070a5285741",
+              "leftValue": "={{ $json.approved === true || $json.approved === \"true\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c49a4dc6-2634-46a7-97a8-3ce7265ca86b",
+              "leftValue": "={{ $('Webhook').item.json.body.distance_km }}",
+              "rightValue": 10,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "28a1f6c6-d008-45f1-8667-def791d5c7ef",
+      "name": "IF1(Critic Approved)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1776,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "50e3949c-bb60-4596-8aae-dbcb8601512b",
+              "leftValue": "={{ $json.requires_human_approval }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "4c4aaefe-0ce1-413e-ad53-d6a06c59f2ea",
+              "leftValue": "={{ $('Webhook').item.json.body.risk_level }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "68675b38-9400-4445-bb87-d744a5f4bcb2",
+      "name": "Human Approved Required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2000,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Medicine Delivery Approval",
+        "formDescription": "Review the proposed medicine delivery plan.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Manager Name",
+              "placeholder": "Enter Manager  Name ",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Manager Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "APPROVE"
+                  },
+                  {
+                    "option": "REJECT"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Manager Comments",
+              "fieldType": "textarea",
+              "placeholder": "Enter your comments"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8364d3cf-0525-4b39-8ba6-ab7700e0f0e8",
+      "name": "Manager Approval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.3,
+      "position": [
+        2224,
+        -80
+      ],
+      "webhookId": "784f905d-9994-4721-868f-ca298d14d85a"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "e6a97bfc-3f6d-4e64-ab50-0532e627e522",
+              "leftValue": "={{ $json[\"Manager Decision\"] }}",
+              "rightValue": "APPROVE",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "ignoreCase": true
+        }
+      },
+      "id": "9d8105ac-e489-4563-932f-1dfa4ad02e80",
+      "name": "If1",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2448,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "05b0cdcf-767f-4268-ad95-24f344f6447e",
+              "name": "delivery_status",
+              "value": "APPROVED",
+              "type": "string"
+            },
+            {
+              "id": "9b06bb53-f695-46bf-8f18-51cc85433323",
+              "name": "simulation_status",
+              "value": "Ready for simulated delivery",
+              "type": "string"
+            },
+            {
+              "id": "efb9bba7-7a0a-4fe8-8fc7-2aa76d0214fa",
+              "name": "manager_decision",
+              "value": "APPROVE",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2672,
+        -176
+      ],
+      "id": "c24287e7-593f-4b50-ae90-56e575055143",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "257b6252-6381-48a4-a839-3eaf7300a52e",
+              "name": "delivery_status",
+              "value": "REJECTED",
+              "type": "string"
+            },
+            {
+              "id": "df05c0f1-25fa-4cf6-b4ce-02eb5e54fa7e",
+              "name": "simulation_status",
+              "value": "Delivery simulation stopped",
+              "type": "string"
+            },
+            {
+              "id": "de51b844-4d41-4662-ac98-8974abf409ef",
+              "name": "manager_decision",
+              "value": "REJECT",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2672,
+        16
+      ],
+      "id": "e9c18518-c1d2-4501-8d31-9b5b8e6660e2",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8c21c72f-4c83-4d84-8872-b8af25559521",
+              "name": "status",
+              "value": "Approved",
+              "type": "string"
+            },
+            {
+              "id": "8c659c66-4330-40ae-b0fb-0d2e340d15d5",
+              "name": "approval_type",
+              "value": "Auto approved (low risk)",
+              "type": "string"
+            },
+            {
+              "id": "b3d7636f-9772-4a93-8a16-b39458fdd541",
+              "name": "message",
+              "value": "Low risk delivery. Drone is cleared for takeoff",
+              "type": "string"
+            },
+            {
+              "id": "c4e121bc-9dc0-4ff7-9c71-059ee9540fe6",
+              "name": "available_drones",
+              "value": "={{ $('Webhook').item.json.body.village }}",
+              "type": "string"
+            },
+            {
+              "id": "a43425cf-a815-40dc-a3f6-3f422feab4c4",
+              "name": "=village",
+              "value": "={{ $('Webhook').item.json.body.village }}",
+              "type": "string"
+            },
+            {
+              "id": "3398491a-4ad6-4a2b-bda4-5edf8f4dc806",
+              "name": "=reason",
+              "value": "={{ $json.critic_reason }}",
+              "type": "string"
+            },
+            {
+              "id": "8c0f689c-b3fa-422a-9317-cfdecba650cb",
+              "name": "customer_name",
+              "value": "={{ $('Webhook').item.json.body.customer_name }}",
+              "type": "string"
+            },
+            {
+              "id": "d39487b1-06ac-44f4-ba98-807c2b17f56f",
+              "name": "medicine",
+              "value": "={{ $('Webhook').item.json.body.medicine }}",
+              "type": "string"
+            },
+            {
+              "id": "bf070e8f-fb25-45e5-aef5-43087cde95f7",
+              "name": "risk_level",
+              "value": "={{ $('Webhook').item.json.body.risk_level }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": "={{ false }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2176,
+        112
+      ],
+      "id": "3c4f7227-0980-4b2c-b665-3108037f0c8c",
+      "name": "Edit Fields2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4b33be5b-0a40-468a-8f8a-feb2172afcae",
+              "name": "status",
+              "value": "Rejected",
+              "type": "string"
+            },
+            {
+              "id": "0b4a1ba4-72b8-4446-b96f-7884ae3922c3",
+              "name": "message",
+              "value": "Plan is not safe",
+              "type": "string"
+            },
+            {
+              "id": "35623362-ef43-425d-b987-072ab3803955",
+              "name": "reason",
+              "value": "={{ $json.critic_reason }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1968,
+        160
+      ],
+      "id": "a170f0c8-1646-4a28-8d83-2138f333566e",
+      "name": "Edit Fields3"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "220e717c-dbd6-4178-8bf5-4c66f74a24bf",
+              "name": "delivery_status",
+              "value": "REJECTED",
+              "type": "string"
+            },
+            {
+              "id": "7062436e-cc0f-47cc-9707-3054e80ed6e1",
+              "name": "reason",
+              "value": "Location not allowed",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1040,
+        192
+      ],
+      "id": "afbc598d-f43b-49c9-9900-d44491c17f89",
+      "name": "Edit Fields4"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "DQRUrMBp7cSacFJF",
+          "mode": "list",
+          "cachedResultName": "delivery_history",
+          "cachedResultUrl": "/projects/eutvwT6F4Pr7xk9y/datatables/DQRUrMBp7cSacFJF"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "village": "={{ $('Webhook').item.json.body.village }}",
+            "customer_name": "={{ $('Webhook').item.json.body.customer_name }}",
+            "medicine": "={{ $('Webhook').item.json.body.medicine }}",
+            "risk_level": "={{ $('Webhook').item.json.body.risk_level }}",
+            "result": "AUTO APPROVED"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "village",
+              "displayName": "village",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "medicine",
+              "displayName": "medicine",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "risk_level",
+              "displayName": "risk_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2400,
+        112
+      ],
+      "id": "65cc9638-f131-45de-9361-139eb3463a86",
+      "name": "Save Auto Approved"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "DQRUrMBp7cSacFJF",
+          "mode": "list",
+          "cachedResultName": "delivery_history",
+          "cachedResultUrl": "/projects/eutvwT6F4Pr7xk9y/datatables/DQRUrMBp7cSacFJF"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "village": "={{ $('Webhook').item.json.body.village }}",
+            "customer_name": "={{ $('Webhook').item.json.body.customer_name }}",
+            "medicine": "={{ $('Webhook').item.json.body.medicine }}",
+            "risk_level": "={{ $('Webhook').item.json.body.risk_level }}",
+            "result": "MANAGER APPROVED"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "village",
+              "displayName": "village",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "medicine",
+              "displayName": "medicine",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "risk_level",
+              "displayName": "risk_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2896,
+        -176
+      ],
+      "id": "66af3d1a-e5fb-4eda-8573-ec4e883ca6bd",
+      "name": "Save Manager Approved"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "DQRUrMBp7cSacFJF",
+          "mode": "list",
+          "cachedResultName": "delivery_history",
+          "cachedResultUrl": "/projects/eutvwT6F4Pr7xk9y/datatables/DQRUrMBp7cSacFJF"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "village": "={{ $('Webhook').item.json.body.village }}",
+            "customer_name": "={{ $('Webhook').item.json.body.customer_name }}",
+            "medicine": "={{ $('Webhook').item.json.body.medicine }}",
+            "risk_level": "={{ $('Webhook').item.json.body.risk_level }}",
+            "result": "MANAGER REJECTED"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "village",
+              "displayName": "village",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "medicine",
+              "displayName": "medicine",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "risk_level",
+              "displayName": "risk_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2944,
+        16
+      ],
+      "id": "dd8035da-b7cf-4274-a849-2ecc8c87be8c",
+      "name": "Save Manager Rejected"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "DQRUrMBp7cSacFJF",
+          "mode": "list",
+          "cachedResultName": "delivery_history",
+          "cachedResultUrl": "/projects/eutvwT6F4Pr7xk9y/datatables/DQRUrMBp7cSacFJF"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "village",
+              "keyValue": "={{ $('Webhook').item.json.body.village }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        592,
+        0
+      ],
+      "id": "1d34a4fe-a276-4963-bca1-985e105d62c4",
+      "name": "Get Past Deliveries",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.village);\nconst history = rows.length\n  ? rows.map(r => `${r.medicine} (${r.risk_level}) - ${r.result}`).join('; ')\n  : 'No past deliveries';\nconst original = $('Code in JavaScript').first().json;\nreturn [{ json: { ...original, history } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        816,
+        0
+      ],
+      "id": "6e57f9a5-3614-4733-9bc5-c34602e8f1bf",
+      "name": "Build History"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Get Past Deliveries",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planner AI": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Critic AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Critic AI": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2(Convert critic Response)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2(Convert critic Response)": {
+      "main": [
+        [
+          {
+            "node": "IF1(Critic Approved)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF1(Critic Approved)": {
+      "main": [
+        [
+          {
+            "node": "Human Approved Required?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Human Approved Required?": {
+      "main": [
+        [
+          {
+            "node": "Manager Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manager Approval": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields2": {
+      "main": [
+        [
+          {
+            "node": "Save Auto Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Save Manager Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "Save Manager Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Past Deliveries": {
+      "main": [
+        [
+          {
+            "node": "Build History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build History": {
+      "main": [
+        [
+          {
+            "node": "Planner AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "59062fda-351b-4140-b535-487384830b2b",
+  "meta": {
+    "instanceId": "12aa8616707f680bb097ed7967ab6424698b3a44129a95169e0dbe6e6d5d0879"
+  },
+  "nodeGroups": [],
+  "id": "Ks76sXYVHUjB5oXN",
+  "tags": []
+}
